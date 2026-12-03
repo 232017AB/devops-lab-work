@@ -1,0 +1,90 @@
+<main class="shell">
+  <header>
+    <h1>Student Performance Prediction Dashboard</h1>
+    <p>Research prototype &bull; XGBoost A&ndash;F grade classifier (10 raw features + G1&times;G2 interaction)</p>
+  </header>
+
+  @if (deployedStatic) {
+    <aside class="notice">
+      Static GitHub Pages demonstration only. Predictions require Flask and Angular running locally.
+    </aside>
+  }
+
+  <form (ngSubmit)="submit()">
+    <div class="form-header">
+      <h2>Student Input Features ({{ fields.length }})</h2>
+      <div class="actions">
+        <button type="button" class="secondary" (click)="loadSample()">Load Sample Student</button>
+        <button type="button" class="secondary" (click)="reset()">Clear</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      @for (field of fields; track field.name) {
+        <label>
+          <span>{{ field.label }}</span>
+          @if (field.kind === 'number') {
+            <input
+              type="number"
+              step="any"
+              [name]="field.name"
+              [min]="field.min ?? null"
+              [max]="field.max ?? null"
+              [(ngModel)]="values[field.name]"
+              [required]="field.required"
+            />
+          } @else {
+            <select [name]="field.name" [(ngModel)]="values[field.name]" [required]="field.required">
+              <option [ngValue]="null">Select a value</option>
+              @for (option of field.options ?? []; track option) {
+                <option [ngValue]="option">{{ option }}</option>
+              }
+            </select>
+          }
+          @if (field.hint) {
+            <small class="hint">{{ field.hint }}</small>
+          }
+        </label>
+      }
+    </div>
+
+    <button type="submit" [disabled]="loading || deployedStatic">
+      {{ loading ? 'Predicting...' : 'Run local prediction' }}
+    </button>
+  </form>
+
+  @if (error) {
+    <p class="error" role="alert">{{ error }}</p>
+  }
+
+  @if (result) {
+    <section class="result">
+      <h2>Prediction Result</h2>
+      <p class="pred-badge">
+        Predicted Grade Tier: <strong>{{ result.prediction }}</strong>
+        @if (result.model) {
+          <span class="meta">({{ result.model }})</span>
+        }
+      </p>
+
+      @if (result.probabilities && result.class_labels) {
+        <div class="probs">
+          <h3>Class Probabilities</h3>
+          @for (prob of result.probabilities; track $index) {
+            <div class="prob-row">
+              <span class="prob-label">{{ result.class_labels[$index] }}</span>
+              <div class="bar-track">
+                <div class="bar-fill" [style.width.%]="prob * 100"></div>
+              </div>
+              <span class="prob-val">{{ (prob * 100).toFixed(1) }}%</span>
+            </div>
+          }
+        </div>
+      }
+
+      @if (result.disclaimer) {
+        <p class="disclaimer">{{ result.disclaimer }}</p>
+      }
+    </section>
+  }
+</main>
