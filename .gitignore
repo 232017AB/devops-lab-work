@@ -23,3 +23,6 @@ students_data.csv
 
 # Local logs
 *.log
+
+# Lab 13 backend venv name
+backend/venv/

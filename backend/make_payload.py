@@ -8,7 +8,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
 bundle = joblib.load(ROOT / "backend/models/model_bundle.joblib")
-features = bundle["raw_features"]
+features = bundle["stages"][max(bundle["stages"])]["raw_features"]
 
 df = pd.read_csv(ROOT / "data/sample_inputs.csv", nrows=1)
 missing = [f for f in features if f not in df.columns]

@@ -1,14 +1,26 @@
 <main class="shell">
   <header>
     <h1>Student Performance Prediction Dashboard</h1>
-    <p>Research prototype &bull; XGBoost A&ndash;F grade classifier (10 raw features + G1&times;G2 interaction)</p>
+    <p>
+      Research prototype &bull; Stage-wise early warning with a conformal Hybrid ensemble
+      (XGBoost + DNN soft voting)
+    </p>
   </header>
 
   @if (deployedStatic) {
     <aside class="notice">
-      Static GitHub Pages demonstration only. Predictions require Flask and Angular running locally.
+      Static GitHub Pages demonstration only. Predictions require Flask and Angular running locally
+      (e.g. <code>docker compose up --build</code>).
     </aside>
   }
+
+  <section class="connect">
+    <h2>Backend Connection</h2>
+    <button type="button" class="secondary" (click)="getFlaskMessage()">Connect to Flask Backend</button>
+    @if (flaskMessage()) {
+      <p class="response"><strong>Response from Flask:</strong> {{ flaskMessage() }}</p>
+    }
+  </section>
 
   <form (ngSubmit)="submit()">
     <div class="form-header">
@@ -18,6 +30,10 @@
         <button type="button" class="secondary" (click)="reset()">Clear</button>
       </div>
     </div>
+    <p class="hint">
+      Leave G1 and G2 blank for a semester-start prediction (Stage 0); add G1 for Stage 1 and
+      G2 for Stage 2.
+    </p>
 
     <div class="grid">
       @for (field of fields; track field.name) {
@@ -48,39 +64,61 @@
       }
     </div>
 
-    <button type="submit" [disabled]="loading || deployedStatic">
-      {{ loading ? 'Predicting...' : 'Run local prediction' }}
+    <button type="submit" [disabled]="loading() || deployedStatic">
+      {{ loading() ? 'Predicting...' : 'Run local prediction' }}
     </button>
   </form>
 
-  @if (error) {
-    <p class="error" role="alert">{{ error }}</p>
+  @if (error()) {
+    <p class="error" role="alert">{{ error() }}</p>
   }
 
-  @if (result) {
+  @if (result(); as result) {
     <section class="result">
       <h2>Prediction Result</h2>
+      <p class="stage">{{ result.stage_name }}</p>
+
+      <div class="referral" [class]="'risk-' + result.risk_level">
+        @if (result.risk_level === 'high') {
+          <strong>Refer to advisor - predicted at-risk.</strong>
+        } @else if (result.risk_level === 'possible') {
+          <strong>Refer to advisor - at-risk grade cannot be ruled out.</strong>
+        } @else {
+          <strong>No referral - at-risk grades ruled out at {{ result.coverage_target * 100 }}% confidence.</strong>
+        }
+      </div>
+
       <p class="pred-badge">
-        Predicted Grade Tier: <strong>{{ result.prediction }}</strong>
+        Most likely grade: <strong>{{ result.prediction }}</strong>
         @if (result.model) {
           <span class="meta">({{ result.model }})</span>
         }
       </p>
 
-      @if (result.probabilities && result.class_labels) {
-        <div class="probs">
-          <h3>Class Probabilities</h3>
-          @for (prob of result.probabilities; track $index) {
-            <div class="prob-row">
-              <span class="prob-label">{{ result.class_labels[$index] }}</span>
-              <div class="bar-track">
-                <div class="bar-fill" [style.width.%]="prob * 100"></div>
-              </div>
-              <span class="prob-val">{{ (prob * 100).toFixed(1) }}%</span>
-            </div>
+      <div class="pset">
+        <h3>
+          Conformal prediction set
+          <span class="meta">({{ result.coverage_target * 100 }}% coverage target, {{ result.set_size }} grade(s))</span>
+        </h3>
+        <div class="chips">
+          @for (label of result.class_labels; track $index) {
+            <span class="chip" [class.in-set]="isInSet($index)" [class.at-risk]="$index < 2">{{ label }}</span>
           }
         </div>
-      }
+      </div>
+
+      <div class="probs">
+        <h3>Class Probabilities</h3>
+        @for (prob of result.probabilities; track $index) {
+          <div class="prob-row">
+            <span class="prob-label">{{ result.class_labels[$index] }}</span>
+            <div class="bar-track">
+              <div class="bar-fill" [style.width.%]="prob * 100"></div>
+            </div>
+            <span class="prob-val">{{ (prob * 100).toFixed(1) }}%</span>
+          </div>
+        }
+      </div>
 
       @if (result.disclaimer) {
         <p class="disclaimer">{{ result.disclaimer }}</p>
