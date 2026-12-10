@@ -144,3 +144,69 @@ button:disabled {
   font-size: 0.85rem;
   color: #546a7b;
 }
+
+.connect {
+  margin-bottom: 20px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #d3e4f0;
+}
+
+.response {
+  margin-top: 10px;
+}
+
+.stage {
+  font-weight: 600;
+  color: #2a6a9c;
+  margin: 0 0 10px;
+}
+
+.referral {
+  padding: 12px 14px;
+  border-radius: 6px;
+  margin-bottom: 12px;
+}
+
+.risk-high {
+  background: #fbe3e6;
+  color: #8a1222;
+}
+
+.risk-possible {
+  background: #fff4d6;
+  color: #7a5400;
+}
+
+.risk-low {
+  background: #e2f4e6;
+  color: #1d6b32;
+}
+
+.pset {
+  margin-top: 12px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px dashed #a8b9c7;
+  color: #8496a6;
+  font-size: 0.9rem;
+}
+
+.chip.in-set {
+  border: 1px solid #17659a;
+  background: #17659a;
+  color: white;
+}
+
+.chip.in-set.at-risk {
+  border-color: #a01728;
+  background: #a01728;
+}

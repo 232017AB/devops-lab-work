@@ -80,17 +80,19 @@ export const FEATURES: Feature[] = [
     name: 'G1',
     label: 'First Period Grade G1 (0-20)',
     kind: 'number',
-    required: true,
+    required: false,
     min: 0,
     max: 20,
+    hint: 'Optional - leave blank at semester start (Stage 0)',
   },
   {
     name: 'G2',
     label: 'Second Period Grade G2 (0-20)',
     kind: 'number',
-    required: true,
+    required: false,
     min: 0,
     max: 20,
+    hint: 'Optional - needs G1; blank = Stage 1 prediction',
   },
 ];
 

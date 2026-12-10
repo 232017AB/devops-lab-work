@@ -1,0 +1,18 @@
+services:
+  backend:
+    build: ./backend
+    container_name: early-warning-backend
+    ports:
+      - "5000:5000"
+    environment:
+      CORS_ORIGINS: "http://localhost:4200,http://127.0.0.1:4200"
+
+  frontend:
+    build: ./frontend
+    container_name: early-warning-frontend
+    ports:
+      - "4200:4200"
+    depends_on:
+      backend:
+        # Wait for the Dockerfile HEALTHCHECK, not just container start
+        condition: service_healthy

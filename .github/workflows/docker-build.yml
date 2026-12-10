@@ -1,0 +1,62 @@
+name: Full Stack Docker Build
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  docker-build:
+    name: Build and smoke-test Angular + Flask images
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker images
+        run: docker compose build
+
+      - name: Start services
+        run: docker compose up -d --wait --wait-timeout 180
+
+      - name: Show container status
+        run: docker compose ps
+
+      - name: Smoke-test Flask API
+        run: |
+          curl -fsS http://localhost:5000/api/hello
+          curl -fsS http://localhost:5000/health
+          # Stage 2 request (G1 and G2 supplied)
+          curl -fsS -X POST http://localhost:5000/predict \
+            -H "Content-Type: application/json" \
+            -d @backend/test_payload.json | tee stage2.json
+          grep -Eq '"stage": ?2' stage2.json
+          # Stage 0 request (no grades yet)
+          curl -fsS -X POST http://localhost:5000/predict \
+            -H "Content-Type: application/json" \
+            -d '{"Medu":4,"Fedu":4,"reason":"course","studytime":2,"failures":0,"Dalc":1,"Walc":1,"absences":6}' | tee stage0.json
+          grep -Eq '"stage": ?0' stage0.json
+          # CORS header for the Angular origin
+          curl -fsS -D - -o /dev/null -H "Origin: http://localhost:4200" http://localhost:5000/api/hello \
+            | grep -i "access-control-allow-origin: http://localhost:4200"
+
+      - name: Smoke-test Angular dev server
+        run: |
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:4200 > index.html && break
+            sleep 5
+          done
+          grep -q "<app-root" index.html
+
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
+
+      - name: Stop services
+        if: always()
+        run: docker compose down
