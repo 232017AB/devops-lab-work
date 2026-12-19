@@ -1,14 +1,33 @@
 services:
   backend:
     build: ./backend
+    image: early-warning-backend:latest
     container_name: early-warning-backend
     ports:
       - "5000:5000"
     environment:
       CORS_ORIGINS: "http://localhost:4200,http://127.0.0.1:4200"
 
+  php-backend:
+    build: ./php-backend
+    image: early-warning-php-backend:latest
+    container_name: early-warning-php-backend
+    ports:
+      - "8080:80"
+    environment:
+      # Service name "backend" resolves on the Compose network
+      ML_SERVICE_URL: "http://backend:5000"
+      DB_PATH: "/var/www/html/data/predictions.sqlite"
+      CORS_ORIGINS: "http://localhost:4200,http://127.0.0.1:4200"
+    volumes:
+      - php-data:/var/www/html/data
+    depends_on:
+      backend:
+        condition: service_healthy
+
   frontend:
     build: ./frontend
+    image: early-warning-frontend:latest
     container_name: early-warning-frontend
     ports:
       - "4200:4200"
@@ -16,3 +35,6 @@ services:
       backend:
         # Wait for the Dockerfile HEALTHCHECK, not just container start
         condition: service_healthy
+
+volumes:
+  php-data:

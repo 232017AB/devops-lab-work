@@ -1,6 +1,6 @@
 # Student Performance Prediction — Stage-wise Conformal Early Warning (Full-Stack ML + DevOps)
 
-A full-stack machine learning application that predicts student final grade tiers (**A–F**) and flags at-risk students (Grades **F** and **D**). Built with **Flask**, **Angular**, **Docker / Docker Compose**, and **GitHub Actions** (Lab 13).
+A full-stack machine learning application that predicts student final grade tiers (**A–F**) and flags at-risk students (Grades **F** and **D**). Built with **Flask**, a **PHP REST API gateway**, **Angular**, **Docker / Docker Compose**, and **GitHub Actions** (Lab 13).
 
 ## Research novelty (on top of the base paper)
 Base paper: Wan et al. (2026), *"Hybrid Soft Voting Ensemble of XGBoost and DNN for At-Risk Student Performance Prediction"*, *Journal of Computer Science* (`jcssp.2026.1620.1635.pdf`).
@@ -27,6 +27,40 @@ Shared model code: `backend/ml_core.py`. Deployed bundle: `research/build_model_
 | POST | `/predict` | Grade, probabilities, conformal set, referral |
 
 `/predict` picks the stage automatically: no `G1`/`G2` → Stage 0; `G1` only → Stage 1; both → Stage 2. Example response fields: `prediction`, `stage`, `prediction_set`, `set_size`, `refer_to_advisor`, `risk_level` (`high` / `possible` / `low`).
+
+## PHP backend API (`php-backend/`)
+The ML model is a Python XGBoost + DNN bundle (`model_bundle.joblib`), which PHP cannot load. So the PHP service is a **REST API gateway** in front of the Flask ML service. It validates input with the same schema as Flask, forwards predictions, and keeps a **prediction history in SQLite** for advisors.
+
+Stack: PHP 8.4 + Apache (`php:8.4-apache`), PDO SQLite, cURL. No framework or Composer needed. Runs on **http://localhost:8080**.
+
+| Method | Path | Purpose |
+| :--- | :--- | :--- |
+| GET | `/api/hello` | Connectivity check |
+| GET | `/health` | PHP, SQLite and ML-service status (`ok` / `degraded`) |
+| GET | `/stages` | Stages (proxied from Flask) |
+| POST | `/predict` | Validate → Flask `/predict` → store → returns the result plus `id` (HTTP 201) |
+| GET | `/predictions` | History, newest first. `?limit=1..200`, `?risk_level=high\|possible\|low` |
+| GET | `/predictions/{id}` | One stored prediction (input + full result) |
+| DELETE | `/predictions/{id}` | Delete a stored prediction |
+| GET | `/stats` | Total, referral rate, counts by risk level / stage / grade |
+
+```bash
+curl -X POST http://localhost:8080/predict -H "Content-Type: application/json" -d @backend/test_payload.json
+curl http://localhost:8080/predictions?risk_level=high
+curl http://localhost:8080/stats
+```
+
+Configuration (env vars, set in `compose.yaml`): `ML_SERVICE_URL` (default `http://backend:5000`), `DB_PATH`, `CORS_ORIGINS`. The SQLite file lives in the `php-data` Docker volume, so history survives restarts.
+
+Unit tests (no dependencies): `php php-backend/tests/ValidatorTest.php`
+
+## One-command setup on another PC
+Needs Docker Desktop (Windows/macOS) or Linux, plus Git. On Windows run it from **Git Bash**:
+```bash
+curl -fsSL https://raw.githubusercontent.com/232017AB/devops-lab-work/main/setup.sh -o setup.sh
+bash setup.sh
+```
+The script checks git and Docker (installs Docker Engine on Linux, starts Docker Desktop if it is closed), clones or updates the repo, builds all three images and starts the containers. They then show up in Docker Desktop as the `devops-lab-work` project.
 
 ## Input schema
 | Feature | Type | Range / Allowed Values | Required |
@@ -58,11 +92,11 @@ Open http://localhost:4200. The browser calls Flask directly at http://localhost
 ```powershell
 docker compose up --build
 ```
-- Frontend: http://localhost:4200 · Backend: http://localhost:5000/api/hello
+- Frontend: http://localhost:4200 · Flask: http://localhost:5000/api/hello · PHP: http://localhost:8080/api/hello
 - Background mode: `docker compose up -d`, then `docker compose ps`
 - Stop: `docker compose down`
 
-The backend image has a `HEALTHCHECK`; the frontend waits for the backend to be healthy (`depends_on: condition: service_healthy`).
+The Flask and PHP images have a `HEALTHCHECK`; the PHP gateway waits for Flask to be healthy, and the frontend waits for the backend to be healthy (`depends_on: condition: service_healthy`).
 
 ## Reproduce the research results
 ```powershell
@@ -77,8 +111,8 @@ The backend image has a `HEALTHCHECK`; the frontend waits for the backend to be 
 ```
 
 ## CI/CD
-- **`ci.yml`:** syntax check (`compileall`) on backend and research code, `pytest` on `backend/tests`, Angular production build.
-- **`docker-build.yml` (Lab 13):** builds both images with `docker compose build`, starts the stack, smoke-tests `/api/hello`, `/health`, Stage 0 and Stage 2 `/predict`, the CORS header, and the Angular dev server, then shuts it down.
+- **`ci.yml`:** syntax check (`compileall`) on backend and research code, `pytest` on `backend/tests`, PHP lint + validator unit tests, Angular production build.
+- **`docker-build.yml` (Lab 13):** builds all three images with `docker compose build`, starts the stack, smoke-tests `/api/hello`, `/health`, Stage 0 and Stage 2 `/predict`, the CORS header, the PHP gateway (`/health`, `/predict`, `/predictions`, `/stats`, 400 on bad input), and the Angular dev server, then shuts it down.
 - **`pages.yml`:** publishes the static Angular UI only. GitHub Pages cannot run Flask, so predictions need the local or Docker setup.
 
 A green Docker build proves that the configured images build and start. It does not prove model accuracy, production readiness, or deployment. Images are not pushed to a registry.
