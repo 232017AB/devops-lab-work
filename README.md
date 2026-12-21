@@ -96,7 +96,10 @@ docker compose up --build
 - Background mode: `docker compose up -d`, then `docker compose ps`
 - Stop: `docker compose down`
 
-The Flask and PHP images have a `HEALTHCHECK`; the PHP gateway waits for Flask to be healthy, and the frontend waits for the backend to be healthy (`depends_on: condition: service_healthy`).
+The Angular image is a **multi-stage build** (Node compiles the bundle, a small nginx image serves it on port 4200). All three images have a `HEALTHCHECK`; the PHP gateway waits for Flask to be healthy, and the frontend waits for the backend to be healthy (`depends_on: condition: service_healthy`).
+
+## Deploy on AWS EC2
+See [`deploy/README.md`](deploy/README.md): launch Ubuntu 24.04 with [`deploy/ec2-user-data.sh`](deploy/ec2-user-data.sh) as user data, open ports 4200/5000/8080, then browse to `http://<EC2_PUBLIC_IP>:4200`.
 
 ## Reproduce the research results
 ```powershell
@@ -111,8 +114,10 @@ The Flask and PHP images have a `HEALTHCHECK`; the PHP gateway waits for Flask t
 ```
 
 ## CI/CD
-- **`ci.yml`:** syntax check (`compileall`) on backend and research code, `pytest` on `backend/tests`, PHP lint + validator unit tests, Angular production build.
-- **`docker-build.yml` (Lab 13):** builds all three images with `docker compose build`, starts the stack, smoke-tests `/api/hello`, `/health`, Stage 0 and Stage 2 `/predict`, the CORS header, the PHP gateway (`/health`, `/predict`, `/predictions`, `/stats`, 400 on bad input), and the Angular dev server, then shuts it down.
+CI is decoupled: each part has its own workflow, so a failure is reported against the part that broke.
+- **`backend-ci.yml`:** Flask ML job (`compileall` on backend and research code, `pytest` on `backend/tests`) and PHP API job (lint + validator unit tests).
+- **`frontend-ci.yml`:** Angular production build, uploaded as an artifact.
+- **`integration-e2e.yml` (quality gate):** builds all three images with `docker compose build`, starts the stack, smoke-tests `/api/hello`, `/health`, Stage 0 and Stage 2 `/predict`, the CORS header, the PHP gateway (`/health`, `/predict`, `/predictions`, `/stats`, 400 on bad input), and the Angular UI, then shuts it down.
 - **`pages.yml`:** publishes the static Angular UI only. GitHub Pages cannot run Flask, so predictions need the local or Docker setup.
 
 A green Docker build proves that the configured images build and start. It does not prove model accuracy, production readiness, or deployment. Images are not pushed to a registry.

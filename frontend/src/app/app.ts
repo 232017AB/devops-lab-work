@@ -13,7 +13,8 @@ import { PredictionService, PredictionResponse } from './prediction.service';
 })
 export class App {
   readonly fields = FEATURES;
-  readonly deployedStatic = !['localhost', '127.0.0.1'].includes(window.location.hostname);
+  // Only the GitHub Pages build is static; localhost, Docker and AWS EC2 all have the APIs
+  readonly deployedStatic = window.location.hostname.endsWith('.github.io');
 
   values: Record<string, string | number | null> = {};
   // Signals so async HTTP results re-render (Angular 21 is zoneless by default)

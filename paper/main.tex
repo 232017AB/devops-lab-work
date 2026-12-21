@@ -1,0 +1,267 @@
+\documentclass[10pt,a4paper,twocolumn]{article}
+% Journal-style manuscript. Compiles on Overleaf (pdfLaTeX) and with Tectonic.
+\usepackage[margin=2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{listings}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf}
+\lstset{basicstyle=\ttfamily\scriptsize,breaklines=true,frame=single,columns=fullflexible}
+\setlength{\tabcolsep}{3.2pt}
+
+\title{\textbf{Stage-wise Conformal Early Warning for At-Risk Students:\\
+From a Hybrid XGBoost--DNN Ensemble to a Reproducible, Deployed System}}
+\author{Author One$^{1}$, Author Two$^{1}$, Author Three$^{1}$\\[2pt]
+\small $^{1}$Department of Computer Science, Air University, Islamabad, Pakistan}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Early identification of students at risk of failing allows advisors to intervene while it still matters.
+Wan et al.\ (2026) proposed a soft-voting hybrid of XGBoost and a deep neural network (DNN) that predicts
+grade tiers from background features and two period grades, which are only available late in the semester.
+We extend this baseline in two ways. First, \emph{stage-wise early warning} trains models for three
+points in the semester: at the start (no grades), after the first-period grade, and after the second-period grade.
+Second, a \emph{risk-group conditional split-conformal} layer turns the ensemble's probabilities into
+prediction sets with a 90\% coverage guarantee that holds separately for at-risk students (grades F and D),
+who are a minority. A student is referred to an advisor whenever F or D is in the set.
+On the real UCI student-performance data (989 students, 10 seeds), the hybrid reaches 74.4\% accuracy at the
+final stage, while conformal referral raises at-risk recall from 42/77/82\% (point prediction) to about 99\% at every stage.
+We release the system as a three-service application (Flask ML API, PHP REST gateway, Angular UI),
+containerised with Docker, tested by decoupled CI and an end-to-end quality gate, deployed on AWS EC2 and
+configured with Ansible, so every result can be reproduced with a single command.
+\end{abstract}
+
+\noindent\textbf{Keywords:} educational data mining; early warning; conformal prediction; XGBoost; ensemble learning; MLOps; reproducibility
+
+\section{Introduction}
+Student failure is costly for students and institutions alike, and predictive models are increasingly used to
+flag students who need support~\cite{cortez2008,romero2020}. Wan et al.~\cite{wan2026} showed that a weighted soft-voting
+ensemble of XGBoost~\cite{chen2016} (weight 0.7) and a DNN (weight 0.3), trained on ANOVA-selected features plus
+the period grades G1 and G2, outperforms single classifiers in predicting five grade tiers (A--F).
+
+Two practical gaps remain. (i) G2 is only known late in the semester, so the best-performing setting arrives when
+little time is left to act. (ii) A single predicted grade carries no statement of uncertainty, so advisors cannot tell
+a confident ``C'' from a borderline one that could easily be a ``D''. Missing an at-risk student is far more costly
+than an extra advisor meeting.
+
+\textbf{Contributions.}
+\begin{enumerate}
+\item \textbf{Stage-wise early warning:} three models (Stage 0, 1, 2) that use only the information available at each
+point in the semester, showing exactly how much each period grade adds.
+\item \textbf{Risk-group conformal referral:} a split-conformal layer~\cite{vovk2005,angelopoulos2023} with thresholds
+calibrated separately for at-risk (F+D) and other (C+B+A) students. This guarantees $\geq 90\%$ coverage for the
+at-risk group and gives an auditable referral rule.
+\item \textbf{A reproducible, deployed system:} the model is served through a multi-technology stack with automated
+CI/CD, Docker, AWS EC2 and Ansible, and all experiments regenerate from one script.
+\end{enumerate}
+
+\section{Data}
+We use the UCI Student Performance data~\cite{cortez2008}: Mathematics (395 students) and Portuguese (649) from two
+Portuguese secondary schools, 1{,}044 records in total and 989 after removing duplicates, median-imputing missing
+numeric values and removing age and absence outliers with the $1.5\times$IQR rule. The final grade G3 (0--20) is discretised into five tiers following
+the base paper: F (0--7), D (8--9), C (10--12), B (13--15), A (16--20). F and D form the \emph{at-risk} group.
+
+Features follow the base paper's ANOVA selection: mother's and father's education (\texttt{Medu}, \texttt{Fedu}),
+reason for choosing the school, weekly study time, past failures, workday and weekend alcohol use (\texttt{Dalc},
+\texttt{Walc}), absences, and the period grades G1 and G2, plus the interaction term $G1\times G2$ (``academic momentum'').
+
+\begin{table}[t]
+\centering\small
+\caption{Features available at each early-warning stage.}
+\label{tab:stages}
+\begin{tabular}{@{}cll@{}}
+\toprule
+Stage & When & Inputs \\
+\midrule
+0 & Semester start & 8 background features \\
+1 & After period 1 & Stage 0 + G1 \\
+2 & After period 2 & Stage 1 + G2 + $G1\times G2$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Method}
+\subsection{Baseline models and hybrid ensemble}
+Categorical \texttt{reason} is ordinal-encoded and all features are standardised. We compare KNN ($k{=}3$, Manhattan,
+distance-weighted), RBF-SVM, XGBoost (300 trees, depth 4, learning rate 0.047), a DNN (multilayer perceptron with
+64--32--16 hidden units, L2 penalty and early stopping) and the \emph{Hybrid}, whose class probabilities are
+\begin{equation}
+\hat p(y\mid x) = 0.7\,\hat p_{\text{XGB}}(y\mid x) + 0.3\,\hat p_{\text{DNN}}(y\mid x).
+\end{equation}
+SMOTE~\cite{chawla2002} rebalances the \emph{training} split only, so calibration and test keep the real class distribution.
+
+\subsection{Split-conformal prediction sets}
+Data are split 60/20/20 into train, calibration and test sets (stratified). With non-conformity score
+$s(x,y) = 1-\hat p(y\mid x)$ computed on $n$ calibration points, the threshold is the finite-sample-corrected quantile
+\begin{equation}
+\hat q = \text{Quantile}\!\left(\{s_i\}_{i=1}^{n};\ \tfrac{\lceil (n+1)(1-\alpha)\rceil}{n}\right),
+\end{equation}
+and the prediction set is $C(x) = \{\,y : s(x,y)\le \hat q\,\}$, which satisfies
+$\Pr\{Y\in C(X)\}\ge 1-\alpha$ under exchangeability~\cite{vovk2005}.
+
+\textbf{Marginal} conformal uses one $\hat q$, so its guarantee is only on average and is dominated by the majority grades.
+\textbf{Mondrian} conformal computes one $\hat q_k$ per grade, but F and D have few calibration points each.
+Our \textbf{risk-group} variant pools the calibration scores into two groups, at-risk $\{F,D\}$ and not at-risk $\{C,B,A\}$,
+and computes one threshold per group. This keeps class-conditional coverage for the group that matters while using
+enough calibration points for stable thresholds. Empty sets fall back to the top-1 class.
+
+\subsection{Referral rule}
+A student is referred when $C(x)\cap\{F,D\}\neq\emptyset$. The deployed API reports \texttt{risk\_level}:
+\emph{high} if the most likely grade is F or D, \emph{possible} if F or D is only in the set, and \emph{low} otherwise.
+
+\subsection{Protocol}
+All results are means $\pm$ standard deviations over 10 random seeds (seeds 0--9), with $\alpha=0.1$ unless stated.
+Metrics: accuracy, macro F1, at-risk recall and precision, empirical coverage (overall and for F+D), average set size,
+and referral rate.
+
+\section{Results}
+\begin{table}[t]
+\centering\small
+\caption{Point prediction by stage (\%, mean $\pm$ std over 10 seeds).}
+\label{tab:point}
+\begin{tabular}{@{}clccc@{}}
+\toprule
+St. & Model & Accuracy & Macro F1 & At-risk Rec. \\
+\midrule
+0 & XGBoost & 37.78$\pm$2.71 & 33.42$\pm$2.49 & 37.32$\pm$6.09 \\
+0 & DNN     & 33.28$\pm$3.11 & 32.25$\pm$2.89 & 51.46$\pm$6.02 \\
+0 & Hybrid  & 37.02$\pm$2.30 & 33.65$\pm$2.56 & 41.95$\pm$4.57 \\
+\midrule
+1 & SVM     & 54.65$\pm$2.83 & 52.08$\pm$2.56 & 66.34$\pm$5.84 \\
+1 & XGBoost & 59.90$\pm$3.15 & 58.13$\pm$3.38 & 73.41$\pm$5.69 \\
+1 & Hybrid  & 59.90$\pm$3.20 & 59.17$\pm$3.65 & 76.83$\pm$5.66 \\
+\midrule
+2 & KNN     & 62.37$\pm$3.73 & 58.79$\pm$3.28 & 75.12$\pm$4.42 \\
+2 & SVM     & 71.46$\pm$2.63 & 67.84$\pm$2.87 & 81.22$\pm$8.05 \\
+2 & XGBoost & 73.84$\pm$3.36 & 71.39$\pm$3.18 & 81.46$\pm$7.56 \\
+2 & DNN     & 71.46$\pm$2.40 & 70.01$\pm$2.72 & 86.59$\pm$5.66 \\
+2 & \textbf{Hybrid} & \textbf{74.44$\pm$3.00} & \textbf{72.14$\pm$2.88} & 82.20$\pm$7.46 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Stage-wise point prediction}
+Table~\ref{tab:point} shows that accuracy roughly doubles from Stage 0 to Stage 2. Background features alone are weak
+predictors (Hybrid 37.0\%), G1 adds about 23 points, and G2 adds about 15 more. At Stage 2 the Hybrid gives the best
+accuracy and macro F1, confirming the base paper on the real (non-synthetic) data. Even so, point prediction misses
+18--58\% of at-risk students depending on the stage.
+
+\begin{table}[t]
+\centering\small
+\caption{Conformal Hybrid at $\alpha=0.1$ (target 90\%). Cov.\ R = coverage for at-risk students (F+D).}
+\label{tab:conf}
+\begin{tabular}{@{}clcccc@{}}
+\toprule
+St. & Mode & Coverage & Cov.\ R & Set size & Referral \\
+\midrule
+0 & marginal  & 90.91 & 73.66 & 3.63 & 82.83 \\
+0 & mondrian  & 93.18 & 95.61 & 4.33 & 99.75 \\
+0 & riskgroup & 91.77 & 93.66 & 4.10 & 99.19 \\
+\midrule
+1 & marginal  & 92.63 & 87.56 & 2.01 & 40.40 \\
+1 & mondrian  & 94.19 & 95.85 & 2.46 & 58.23 \\
+1 & riskgroup & 92.68 & 95.12 & 2.15 & 49.39 \\
+\midrule
+2 & marginal  & 90.86 & 81.71 & 1.44 & 30.30 \\
+2 & mondrian  & 92.63 & 96.59 & 1.89 & 51.11 \\
+2 & riskgroup & 91.06 & 94.15 & 1.54 & 37.68 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Conformal coverage}
+All three variants meet the 90\% overall target (Table~\ref{tab:conf}), but marginal conformal under-covers the at-risk
+group (73.7\%, 87.6\%, 81.7\%), which is exactly the group the system exists to protect. Risk-group calibration restores
+at-risk coverage to 93--95\% at every stage. Compared with Mondrian, it achieves this with smaller sets
+(1.54 vs.\ 1.89 at Stage 2) and a much lower and more stable referral rate (37.7$\pm$5.5\% vs.\ 51.1$\pm$17.8\%).
+
+\begin{table}[t]
+\centering\small
+\caption{At-risk detection: point prediction vs.\ risk-group conformal referral (Hybrid, \%).}
+\label{tab:referral}
+\begin{tabular}{@{}ccccc@{}}
+\toprule
+St. & Point recall & Referral recall & Point flag & Referral rate \\
+\midrule
+0 & 41.95 & \textbf{99.51} & 18.54 & 99.19 \\
+1 & 76.83 & \textbf{98.29} & 23.94 & 49.39 \\
+2 & 82.20 & \textbf{99.02} & 22.32 & 37.68 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Referral trade-off}
+Table~\ref{tab:referral} is the key result: conformal referral catches about 99\% of at-risk students at every stage,
+versus 42--82\% for point prediction. The cost is honest: at semester start, without grades, the model cannot rule out
+F or D for almost anyone, so nearly everyone is referred. The referral rate falls to 49\% after G1 and 38\% after G2,
+so the system becomes more selective exactly as evidence accumulates. Lowering $\alpha$ to 0.05 or raising it to 0.2
+moves along this curve (Stage 2: referral 53\% vs.\ 31\%, at-risk recall 99.5\% vs.\ 93.9\%).
+
+\section{System Implementation}
+\begin{figure}[t]
+\centering\small
+\fbox{\parbox{0.92\columnwidth}{\centering
+Browser $\rightarrow$ \textbf{Angular UI} (nginx, :4200) $\rightarrow$ \textbf{Flask ML API} (:5000)\\[3pt]
+Clients $\rightarrow$ \textbf{PHP REST gateway} (:8080) $\rightarrow$ Flask; history in \textbf{SQLite}\\[3pt]
+GitHub Actions (backend CI, frontend CI, E2E gate) $\rightarrow$ Docker Compose on \textbf{AWS EC2}; \textbf{Ansible} configures containers}}
+\caption{Deployed architecture.}
+\label{fig:arch}
+\end{figure}
+The trained stages, calibration thresholds and metadata are stored in one model bundle served by a \textbf{Flask} API,
+which selects the stage automatically from the grades supplied. Because PHP cannot load a Python model, a \textbf{PHP 8.4}
+REST gateway validates input against the same schema, forwards predictions to Flask, and stores each request and result in
+SQLite, exposing history, filtering and statistics endpoints for advisors. An \textbf{Angular} dashboard shows the predicted
+grade, class probabilities, the conformal set and the referral decision (Fig.~\ref{fig:arch}).
+
+\section{Reproducibility and DevOps}
+\textbf{Version control.} Work is developed on feature branches and merged through pull requests; \texttt{.gitignore}
+excludes environments and large artefacts, and \texttt{.env.example} documents the single environment-specific setting (allowed CORS origins).
+
+\textbf{Decoupled CI and an end-to-end gate.} GitHub Actions runs \texttt{backend-ci} (Python syntax check and pytest; PHP lint and validator
+unit tests) and \texttt{frontend-ci} (Angular production build) independently, so failures are attributed to one component.
+\texttt{integration-e2e} builds all images, starts the stack and tests it over HTTP: Stage 0 and Stage 2 predictions, CORS
+headers, the PHP gateway's storage and statistics endpoints, rejection of invalid input (HTTP 400), and the UI.
+
+\textbf{Containers.} Each service has its own image with a health check; the Angular image is a multi-stage build (Node compiles,
+nginx serves, 93\,MB). Docker Compose starts dependants only when the ML service is healthy, and a one-command installer sets up a fresh machine.
+
+\textbf{Cloud and configuration.} The unchanged Compose file runs on an Ubuntu EC2 instance whose security group opens only the
+application ports, with SSH restricted to one address. An Ansible playbook reaches the containers through the Docker connection plugin,
+installs monitoring tools only where missing, and verifies them; a second run reports zero changes (idempotent).
+
+\textbf{Experiments.} \texttt{research/novelty\_experiments.py} regenerates every table from the public data with fixed seeds, and
+\texttt{research/build\_model\_bundle.py} rebuilds the deployed model. Library versions are pinned.
+
+\section{Limitations}
+The data come from two schools in one country, so external validity is limited. Conformal guarantees assume calibration and future
+students are exchangeable, which a change of school, cohort or grading policy can violate; recalibration is cheap and should be routine.
+The Stage 0 model mainly says ``too early to tell''. Predictions are decision support for advisors, not academic evaluations.
+
+\section{Conclusion}
+Stage-wise modelling shows when reliable warning becomes possible, and risk-group conformal prediction turns the hybrid ensemble's
+probabilities into a referral rule that catches about 99\% of at-risk students with a statistical coverage guarantee. Packaging the
+method as a tested, containerised and cloud-deployed system makes the results reproducible and usable beyond the paper.
+
+\begin{thebibliography}{9}\small
+\bibitem{wan2026} Wan et al., ``Hybrid soft voting ensemble of XGBoost and DNN for at-risk student performance prediction,''
+\emph{Journal of Computer Science}, 2026, pp.~1620--1635.
+\bibitem{cortez2008} P.~Cortez and A.~Silva, ``Using data mining to predict secondary school student performance,''
+in \emph{Proc.\ FUBUTEC}, 2008, pp.~5--12.
+\bibitem{romero2020} C.~Romero and S.~Ventura, ``Educational data mining and learning analytics: An updated survey,''
+\emph{WIREs Data Mining and Knowledge Discovery}, 10(3), 2020.
+\bibitem{chen2016} T.~Chen and C.~Guestrin, ``XGBoost: A scalable tree boosting system,'' in \emph{Proc.\ ACM KDD}, 2016, pp.~785--794.
+\bibitem{chawla2002} N.~V.~Chawla et al., ``SMOTE: Synthetic minority over-sampling technique,'' \emph{JAIR}, 16, 2002, pp.~321--357.
+\bibitem{vovk2005} V.~Vovk, A.~Gammerman and G.~Shafer, \emph{Algorithmic Learning in a Random World}. Springer, 2005.
+\bibitem{angelopoulos2023} A.~N.~Angelopoulos and S.~Bates, ``Conformal prediction: A gentle introduction,''
+\emph{Foundations and Trends in Machine Learning}, 16(4), 2023, pp.~494--591.
+\end{thebibliography}
+
+\end{document}

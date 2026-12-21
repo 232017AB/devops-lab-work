@@ -1,0 +1,44 @@
+---
+- name: Install and verify monitoring tools in every container
+  hosts: containers
+  gather_facts: false
+
+  tasks:
+    - name: Install htop, curl and net-tools only if missing
+      ansible.builtin.raw: |
+        if command -v apt-get >/dev/null 2>&1; then
+          missing=""
+          for p in htop curl net-tools; do
+            dpkg -s "$p" >/dev/null 2>&1 || missing="$missing $p"
+          done
+          if [ -n "$missing" ]; then
+            apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $missing >/dev/null && echo "INSTALLED:$missing"
+          else
+            echo "ALREADY_PRESENT"
+          fi
+        elif command -v apk >/dev/null 2>&1; then
+          missing=""
+          for p in htop curl net-tools; do
+            apk info -e "$p" >/dev/null 2>&1 || missing="$missing $p"
+          done
+          if [ -n "$missing" ]; then
+            apk add --no-cache $missing >/dev/null && echo "INSTALLED:$missing"
+          else
+            echo "ALREADY_PRESENT"
+          fi
+        else
+          echo "NO_SUPPORTED_PACKAGE_MANAGER"
+          exit 1
+        fi
+      register: install_result
+      changed_when: "'INSTALLED' in install_result.stdout"
+
+    - name: Verify the tools are installed
+      ansible.builtin.raw: command -v htop && command -v curl && command -v netstat && htop --version | head -n 1
+      register: verify_result
+      changed_when: false
+      failed_when: verify_result.rc != 0
+
+    - name: Show result for this container
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }}: {{ install_result.stdout | trim }} | verified: {{ verify_result.stdout_lines | last }}"

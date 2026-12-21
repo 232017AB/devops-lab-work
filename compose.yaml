@@ -6,7 +6,7 @@ services:
     ports:
       - "5000:5000"
     environment:
-      CORS_ORIGINS: "http://localhost:4200,http://127.0.0.1:4200"
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:4200,http://127.0.0.1:4200}"
 
   php-backend:
     build: ./php-backend
@@ -18,7 +18,7 @@ services:
       # Service name "backend" resolves on the Compose network
       ML_SERVICE_URL: "http://backend:5000"
       DB_PATH: "/var/www/html/data/predictions.sqlite"
-      CORS_ORIGINS: "http://localhost:4200,http://127.0.0.1:4200"
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:4200,http://127.0.0.1:4200}"
     volumes:
       - php-data:/var/www/html/data
     depends_on:

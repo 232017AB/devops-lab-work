@@ -26,3 +26,6 @@ students_data.csv
 
 # Lab 13 backend venv name
 backend/venv/
+
+# Rendered capstone video (large binary)
+video/

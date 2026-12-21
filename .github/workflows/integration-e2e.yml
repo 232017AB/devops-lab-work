@@ -1,4 +1,4 @@
-name: Full Stack Docker Build
+name: Integration E2E (Docker quality gate)
 
 on:
   push:
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  docker-build:
+  integration-e2e:
     name: Build and smoke-test Angular + Flask + PHP images
     runs-on: ubuntu-latest
 
@@ -63,7 +63,7 @@ jobs:
           curl -fsS -D - -o /dev/null -H "Origin: http://localhost:4200" http://localhost:8080/api/hello \
             | grep -i "access-control-allow-origin: http://localhost:4200"
 
-      - name: Smoke-test Angular dev server
+      - name: Smoke-test Angular (nginx)
         run: |
           for i in $(seq 1 30); do
             curl -fsS http://localhost:4200 > index.html && break
